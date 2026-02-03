@@ -1,0 +1,13 @@
+target/
+build/
+.gradle/
+**/*.log
+.git
+.idea
+.vscode
+.mvn/
+.settings/
+.DS_Store
+*.iml
+.env
+**/node_modules

@@ -1,0 +1,47 @@
+# Development Dockerfile with hot-reload support for Docker on Windows
+FROM maven:3.9.8-eclipse-temurin-21
+
+WORKDIR /app
+
+# Copy pom.xml and download dependencies (cached layer)  
+COPY pom.xml ./
+RUN mvn -B dependency:go-offline
+
+# Copy source initially (will be overridden by volume mount)
+COPY src ./src
+
+EXPOSE 8080
+
+# Create a polling-based watcher script that works on Windows Docker
+RUN echo '#!/bin/bash\n\
+    set -e\n\
+    \n\
+    # Initial compile\n\
+    echo "Initial compile..."\n\
+    mvn compile -q\n\
+    \n\
+    # Start Spring Boot in background\n\
+    mvn spring-boot:run -Dspring-boot.run.fork=false \\\n\
+    -Dspring-boot.run.jvmArguments="-Dspring.devtools.restart.enabled=true -Dspring.devtools.restart.poll-interval=1s -Dspring.devtools.restart.quiet-period=400ms" &\n\
+    \n\
+    SPRING_PID=$!\n\
+    \n\
+    # Polling-based file watcher (works on Windows Docker volumes)\n\
+    echo "Starting file watcher..."\n\
+    LAST_HASH=""\n\
+    while true; do\n\
+    sleep 2\n\
+    CURRENT_HASH=$(find /app/src/main/java -name "*.java" -exec md5sum {} \\; 2>/dev/null | sort | md5sum)\n\
+    if [ "$CURRENT_HASH" != "$LAST_HASH" ] && [ -n "$LAST_HASH" ]; then\n\
+    echo ""\n\
+    echo "========================================"\n\
+    echo "Change detected! Recompiling..."\n\
+    echo "========================================"\n\
+    mvn compile -q 2>/dev/null || true\n\
+    echo "Recompilation done. DevTools will restart automatically."\n\
+    fi\n\
+    LAST_HASH=$CURRENT_HASH\n\
+    done\n\
+    ' > /app/start-dev.sh && chmod +x /app/start-dev.sh
+
+CMD ["/app/start-dev.sh"]
